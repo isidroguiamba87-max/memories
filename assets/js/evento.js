@@ -211,7 +211,7 @@ function renderEvento(){
   document.getElementById('evVerGal').style.display=pub.length?'':'none';
   document.getElementById('progTitulo').textContent=e.subs.length>1?'Programa — '+s.titulo:'Programa do evento';
   document.getElementById('progFoto').innerHTML=fotoPrograma(e,s,pub);
-  document.getElementById('vowNota').textContent=NUVEM?'As mensagens aparecem depois de aprovadas pela organização.':'';
+  document.getElementById('vowNota').textContent=NUVEM&&e.perm&&e.perm.moderarMural?'As mensagens aparecem depois de aprovadas pela organização.':'';
   pintarGuardado();
   document.getElementById('evFooter').innerHTML=
     `${esc(tituloLongo(e,s))} · ${dataCaps(s.data)}${e.local?' · '+esc(e.local):''}${NUVEM?'':' — página de demonstração'}

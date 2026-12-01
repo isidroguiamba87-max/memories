@@ -210,7 +210,8 @@ async function nvCarregarAdmin(e,pasta,f){
 function infoEvento(r){
   return {descricao:r.descricao||'', localNome:r.local_nome||'', endereco:r.endereco||'', mapa:r.mapa||'',
           telefone:r.telefone||'', email:r.email||'', cor:r.cor||'', fonte:r.fonte||'', slide:r.slideshow||null,
-          perm:{envios:r.permitir_envios!==false, videos:r.mostrar_videos!==false, galeria:r.galeria_publica!==false}};
+          perm:{envios:r.permitir_envios!==false, videos:r.mostrar_videos!==false, galeria:r.galeria_publica!==false,
+                moderarMural:r.moderar_mural===true}};
 }
 /* músicas do slideshow (lista; "musica" é o formato antigo, com uma só) */
 function musicasSlide(c){ return !c?[]:Array.isArray(c.musicas)?c.musicas:(c.musica?[c.musica]:[]); }

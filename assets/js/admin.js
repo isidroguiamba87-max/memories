@@ -7,7 +7,7 @@ const SECCOES_PAINEL=['dashboard','eventos','novo','modelos','galerias','contrib
 var pnContribTab='pendente', pnGrafTab='visitas', pnVideoTipo='upload';  // var: lidas pelos botões (onclick)
 
 /* ---------- utilitários ---------- */
-const PERM_COL={envios:'permitir_envios', videos:'mostrar_videos', galeria:'galeria_publica'};
+const PERM_COL={envios:'permitir_envios', videos:'mostrar_videos', galeria:'galeria_publica', moderarMural:'moderar_mural'};
 const ETIQ={fotografo:'Fotógrafo', mc:'MC', convidado:'Convidado'};
 function pnEv(){return ev()}
 function pnContribuicoes(e){return fotos.filter(f=>f.ev===e.id && f.origem==='participante')}
@@ -159,14 +159,15 @@ function pnDefinicoes(){
 /* =====================================================================
    DENTRO DE UM EVENTO
    ===================================================================== */
-const PN_ABAS=[['info','2 · Informações'],['programa','Programa'],['qr','3 · QR Code'],['contrib','4 · Contribuições'],
+const PN_ABAS=[['info','2 · Informações'],['programa','Programa'],['qr','3 · QR Code'],['contrib','4 · Contribuições'],['mural','Mural'],
   ['videos','5 · Vídeos'],['slide','Slideshow'],['actividade','6 · Actividade'],['permissoes','7 · Permissões'],['publicar','8 · Publicar'],
   ['fotografos','Fotógrafos'],['alb','Álbum'],['def','Avançado']];
 function pnEvento(){
   const e=ev(), s=sub();
   if(!PN_ABAS.some(([k])=>k===admEvAba)) admEvAba='info';
   const pend=fotos.filter(f=>f.ev===e.id&&f.estado==='pendente').length;
-  const corpo={info:pnInfo, programa:()=>htmlProgramaEd(e,s), qr:pnQR, contrib:()=>pnContribHtml([e],false), videos:pnVideos, slide:pnSlideshow,
+  const pendMural=e.subs.reduce((n,x)=>n+(x.votosPend||[]).length,0);
+  const corpo={info:pnInfo, programa:()=>htmlProgramaEd(e,s), qr:pnQR, contrib:()=>pnContribHtml([e],false), mural:pnMural, videos:pnVideos, slide:pnSlideshow,
     actividade:pnActividade, permissoes:pnPermissoes, publicar:pnPublicar, fotografos:()=>htmlAcessos(e,s,'fotografo'),
     alb:()=>htmlAlbum(e,s), def:()=>htmlDefinicoes(e,s)}[admEvAba]();
   return `<button class="linkback" data-go="admin/eventos">← Eventos</button>
@@ -184,7 +185,7 @@ function pnEvento(){
       ${htmlParteCampos(novaParte,'novaParte')}
       <div style="display:flex;gap:8px;margin-top:12px"><button class="btn sm" onclick="confirmarNovaParte()">Adicionar ao evento</button>
       <button class="btn ghost sm" onclick="toggleNovaParte()">Cancelar</button></div></div>`:''}
-    <div class="tabs pn-abas">${PN_ABAS.map(([k,l])=>`<button class="${admEvAba===k?'on':''}" onclick="setEvAba('${k}')">${l}${k==='contrib'&&pend?` (${pend})`:''}</button>`).join('')}</div>
+    <div class="tabs pn-abas">${PN_ABAS.map(([k,l])=>`<button class="${admEvAba===k?'on':''}" onclick="setEvAba('${k}')">${l}${k==='contrib'&&pend?` (${pend})`:''}${k==='mural'&&pendMural?` (${pendMural})`:''}</button>`).join('')}</div>
     <div class="pn-pane">${corpo}</div>`;
 }
 
@@ -304,7 +305,7 @@ function pnContribHtml(lista,global){
       .map(([k,l])=>`<button class="${pnContribTab===k?'on':''}" onclick="pnContribTab='${k}';renderAdmin()">${l} <b>${n(k)}</b></button>`).join('')}</div>
     ${pnContribTab==='pendente'&&itens.length>1?`<button class="btn sm" style="margin-bottom:12px" onclick="pnAprovarTodas(${JSON.stringify(itens.map(f=>f.id)).replace(/"/g,'&quot;')})">✓ Aprovar todas (${itens.length})</button>`:''}
     ${itens.length?itens.map(f=>pnLinhaContrib(f,global)).join(''):`<div class="empty">${pnContribTab==='pendente'?'Nada por aprovar. Galeria em dia.':'Sem fotografias aqui.'}</div>`}
-    ${lista.length===1?pnVotosPend(lista[0]):''}`;
+    ${lista.length===1&&lista[0].subs.some(s=>(s.votosPend||[]).length)?`<p class="qr-nota small" style="margin-top:18px">Há mensagens do mural por aprovar: separador <b>Mural</b>.</p>`:''}`;
 }
 function pnLinhaContrib(f,global){
   const e=EVENTOS.find(x=>x.id===f.ev), s=e&&e.subs.find(x=>x.id===f.sub), ac=f.acesso&&e&&(e.acessos||[]).find(a=>a.id===f.acesso);
@@ -323,12 +324,34 @@ function pnLinhaContrib(f,global){
     </div></div>`;
 }
 function pnVer(id){const f=fotos.find(x=>x.id===id); if(!f) return; const a=atual.ev, b=atual.sub; seleccionar(f.ev,f.sub); abrirLb(id); atual.ev=a; atual.sub=b;}
-function pnVotosPend(e){
-  const v=e.subs.flatMap(s=>(s.votosPend||[]).map(x=>({s,x})));
-  return v.length?`<h3 style="margin-top:28px">Mensagens do mural por aprovar</h3>${v.map(({s,x})=>`<div class="vow"><q>“${esc(x.q)}”</q>
-    <div class="tiny muted">${esc(x.a)} · ${esc(s.titulo)}</div>
-    <div class="pn-acts" style="margin-top:8px"><button class="btn sm" onclick="moderarVoto('${x.id}','publicado')">Publicar</button>
-    <button class="btn ghost sm" onclick="moderarVoto('${x.id}','rejeitado')">Rejeitar</button></div></div>`).join('')}`:'';
+/* ---------- Mural: mensagens por aprovar e publicadas ---------- */
+function pnMural(){
+  const e=ev();
+  /* mensagens da demonstração sem id: dar-lhes um para as poder moderar */
+  e.subs.forEach(s=>[s.votos,s.votosPend||[]].forEach(l=>l.forEach(v=>{ if(!v.id) v.id='vd'+Math.random().toString(36).slice(2,10); })));
+  const pend=e.subs.flatMap(s=>(s.votosPend||[]).map(x=>({s,x}))), pub=e.subs.flatMap(s=>(s.votos||[]).map(x=>({s,x})));
+  const linha=({s,x},acts)=>`<div class="vow"><q>“${esc(x.q)}”</q>
+    <div class="tiny muted">${esc(x.a)}${e.subs.length>1?' · '+esc(s.titulo):''}</div>
+    <div class="pn-acts" style="margin-top:8px">${acts}</div></div>`;
+  return `<div class="card pn-bloco">
+      ${pnTog(!!e.perm.moderarMural,"pnPerm('moderarMural',this.checked)",'Aprovar mensagens antes de aparecerem','Desligado (recomendado): cada mensagem aparece logo no mural. Ligado: fica aqui à espera de ser publicada.')}
+    </div>
+    <div class="card pn-bloco"><div class="pn-bloco-cab"><b>Por aprovar</b><span class="pn-pill ${pend.length?'rascunho':'ok'}">${pend.length}</span></div>
+      ${pend.length?`${pend.length>1?`<button class="btn sm" style="margin-bottom:10px" onclick="pnMuralPublicarTodas()">✓ Publicar todas (${pend.length})</button>`:''}
+        ${pend.map(v=>linha(v,`<button class="btn sm" onclick="moderarVoto('${v.x.id}','publicado')">Publicar</button>
+          <button class="btn ghost sm" onclick="moderarVoto('${v.x.id}','rejeitado')">Rejeitar</button>`)).join('')}`
+        :'<p class="muted small">Nenhuma mensagem à espera.</p>'}
+    </div>
+    <div class="card pn-bloco"><div class="pn-bloco-cab"><b>No mural</b><span class="pn-pill ok">${pub.length}</span></div>
+      ${pub.length?pub.map(v=>linha(v,`<button class="btn ghost sm danger" onclick="moderarVoto('${v.x.id}','rejeitado')">Retirar do mural</button>`)).join('')
+        :'<p class="muted small">Ainda não há mensagens publicadas.</p>'}
+    </div>`;
+}
+function pnMuralPublicarTodas(){
+  const e=ev(), ids=e.subs.flatMap(s=>(s.votosPend||[]).map(x=>x.id));
+  if(!ids.length) return;
+  if(NUVEM) return naNuvem(async()=>chk(await NUVEM.from('votos').update({estado:'publicado'}).in('id',ids)),ids.length+' mensagens publicadas no mural.');
+  e.subs.forEach(s=>{ s.votos=[...(s.votosPend||[]),...s.votos]; s.votosPend=[]; }); guardar(); renderAdmin(); toast(ids.length+' mensagens publicadas no mural.');
 }
 function pnRepor(id){
   if(NUVEM) return naNuvem(()=>nv.upd('ficheiros',id,{estado:'pendente'}),'Voltou para pendentes.');
@@ -435,6 +458,7 @@ function pnPermissoes(){
     ${pnTog(e.perm.envios,"pnPerm('envios',this.checked)",'Permitir envio de fotos','Os convidados podem enviar fotografias pelos QR Codes. Os fotógrafos continuam a poder publicar.')}
     ${pnTog(e.perm.videos,"pnPerm('videos',this.checked)",'Mostrar vídeo','Os vídeos e transmissões aparecem na página pública.')}
     ${pnTog(e.perm.galeria,"pnPerm('galeria',this.checked)",'Galeria pública','Quem abre a página do evento vê as fotografias publicadas. Desligado: só o programa e a informação.')}
+    ${pnTog(!!e.perm.moderarMural,"pnPerm('moderarMural',this.checked)",'Aprovar mensagens do mural','Ligado: as mensagens só aparecem depois de as publicar no separador Mural. Desligado: aparecem logo.')}
   </div>`;
 }
 /* Desligar a galeria ou os envios pede confirmação (evita esconder a galeria sem querer). */

@@ -1,25 +1,42 @@
--- Memória — PASSO 8: correr no SQL Editor do Supabase (slideshow com várias músicas).
--- Os passos 6 e 7 já foram corridos. Pode ser corrido mais do que uma vez.
--- No fim deve mostrar: politica_musica = 1.
+-- Memória — PASSO 9: correr no SQL Editor do Supabase (mensagens do mural aparecem logo).
+-- Os passos 6, 7 e 8 já foram corridos. Pode ser corrido mais do que uma vez.
+-- No fim deve mostrar: moderar_mural = 1, gatilho = 1, politica = 1.
 
 -- =====================================================================
--- Memória — slideshow com várias músicas
---   eventos.slideshow.musicas : lista de faixas tocadas pela ordem definida no painel
---     [ { "tipo": "youtube", "url": "https://youtu.be/…" },
---       { "tipo": "ficheiro", "path": "admin/<evento>/musica/….mp3", "nome": "…" }, … ]
---   storage : o público ouve as músicas carregadas para a pasta de música de um evento publicado
---             (admin/<id do evento>/musica/…). Substitui a política de uma só música.
+-- Memória — mural: as mensagens aparecem logo
+--   eventos.moderar_mural : false (por omissão) = a mensagem aparece logo no mural;
+--                           true = fica pendente até a organização a publicar
+--   votos_estado()        : quem escreve não escolhe o estado; o servidor decide pelo evento
+--   política de escrita   : aceita 'pendente' ou 'publicado' (o gatilho é que decide)
+-- As mensagens que já estão pendentes continuam pendentes: publicam-se no painel (separador Mural).
 -- Pode ser corrido mais do que uma vez.
 -- =====================================================================
 
-drop policy if exists "ficheiros: ler musica" on storage.objects;
-create policy "ficheiros: ler musica" on storage.objects for select to anon, authenticated
-  using (bucket_id = 'ficheiros' and name like 'admin/%/musica/%' and exists (
-           select 1 from public.eventos e
-            where e.publico and name like 'admin/' || e.id::text || '/musica/%'));
+alter table public.eventos add column if not exists moderar_mural boolean not null default false;
+
+create or replace function public.votos_estado()
+returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  if public.e_admin() then return new; end if;
+  new.estado := case when coalesce((select e.moderar_mural from public.partes p
+                                      join public.eventos e on e.id = p.evento_id
+                                     where p.id = new.parte_id), true)
+                     then 'pendente' else 'publicado' end;
+  return new;
+end $$;
+drop trigger if exists votos_estado on public.votos;
+create trigger votos_estado before insert on public.votos
+  for each row execute function public.votos_estado();
+
+drop policy if exists "votos: escrever pendente" on public.votos;
+drop policy if exists "votos: escrever"          on public.votos;
+create policy "votos: escrever" on public.votos for insert
+  with check (estado in ('pendente','publicado') and exists
+         (select 1 from public.partes p join public.eventos e on e.id = p.evento_id where p.id = parte_id and e.publico));
 
 notify pgrst, 'reload schema';
 
 -- verificação
-select count(*) as politica_musica from pg_policies
- where schemaname = 'storage' and tablename = 'objects' and policyname = 'ficheiros: ler musica';
+select (select count(*) from information_schema.columns where table_name='eventos' and column_name='moderar_mural') as moderar_mural,
+       (select count(*) from pg_trigger where tgname = 'votos_estado') as gatilho,
+       (select count(*) from pg_policies where tablename = 'votos' and policyname = 'votos: escrever') as politica;
