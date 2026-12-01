@@ -3,7 +3,7 @@ const { JSDOM } = require('jsdom');
 const fs = require('fs'), path = require('path');
 const raiz = process.argv[2];
 const html = fs.readFileSync(path.join(raiz, 'index.html'), 'utf8').replace(/<script src="http[^"]*"><\/script>/g, '');
-const scripts = [...fs.readFileSync(path.join(raiz, 'index.html'), 'utf8').matchAll(/<script src="(assets\/js\/[^"]+)"/g)].map(m => fs.readFileSync(path.join(raiz, m[1]), 'utf8'));
+const scripts = [...fs.readFileSync(path.join(raiz, 'index.html'), 'utf8').matchAll(/<script src="((?:assets\/js|convites)\/[^"]+)"/g)].map(m => fs.readFileSync(path.join(raiz, m[1]), 'utf8'));
 const espera = (ms) => new Promise(r => setTimeout(r, ms));
 
 function abrir(url, supabaseLib) {
@@ -37,7 +37,78 @@ const ok = (c, m) => { console.log((c ? '✓ ' : '✗ FALHOU: ') + m); if (!c) p
     ok(!topo.classList.contains('solida'), 'cabeçalho: transparente de novo no topo da página'); }
   t.lpSetCat('corporativo'); ok(w.document.querySelectorAll('.lp-card').length === 1, 'demo: filtro Corporativo');
   t.abrirPedido('galeria'); w.document.getElementById('pdNome').value='Ana'; w.document.getElementById('pdContacto').value='840000000'; await t.enviarPedido('galeria');
-  ok(t.PEDIDOS.length === 1 && !w.document.getElementById('pedido').classList.contains('on'), 'demo: pedido guardado');
+  ok(t.PEDIDOS.length === 1 && t.PEDIDOS[0].tipo === 'servico' && w.document.querySelector('#pedido .sv-ok'), 'demo: pedido de serviço guardado e agradecimento');
+  { const d = w.document, p0 = t.PEDIDOS.length;
+    t.abrirPedido('servico'); d.getElementById('pdNome').value = 'Nélia'; d.getElementById('pdContacto').value = '840000002';
+    d.querySelector('input[name="sv"][value="galeria"]').checked = true; d.querySelector('input[name="sv"][value="convite"]').checked = true; w.svMostrar();
+    ok(d.getElementById('svBox-galeria').classList.contains('on') && d.getElementById('svAviso').hidden, 'serviço: opções da galeria aparecem, sem aviso com 100 fotos');
+    d.querySelector('input[name="svFotos"][value="todas"]').checked = true; w.svMostrar();
+    ok(!d.getElementById('svAviso').hidden, 'serviço: "todas as fotos" mostra o aviso de volume aberto');
+    await t.enviarPedido('servico'); ok(t.PEDIDOS.length === p0, 'serviço: volume aberto sem aceitar a tabela não envia');
+    d.getElementById('svAceito').checked = true; await t.enviarPedido('servico');
+    const p = t.PEDIDOS[0];
+    ok(t.PEDIDOS.length === p0 + 1 && p.detalhes.servicos.galeria.fotos === 'todas' && p.detalhes.servicos.convite && p.detalhes.aceita_tabela, 'serviço: detalhes guardados (galeria, convite, aceitação)');
+    w.abrirDocumento(p); const doc = d.querySelector('#docPedido.on .dc-folha');
+    ok(doc && doc.querySelector('img.dc-logo[src="assets/marca/memories-horizontal.svg"]') && doc.querySelectorAll('.dc-tab tbody tr').length === 2
+       && /Volume aberto/.test(doc.textContent) && doc.querySelectorAll('.dc-linha').length === 2, 'documento: logótipo, serviços, volume aberto e duas assinaturas');
+    w.fecharDocumento(); ok(!d.querySelector('#docPedido.on'), 'documento: fecha');
+    t.abrirPedido('servico'); d.getElementById('pdNome').value = 'Tomás'; d.getElementById('pdContacto').value = '840000003';
+    d.querySelector('input[name="sv"][value="galeria"]').checked = true; await t.enviarPedido('servico');
+    w.abrirDocumento(t.PEDIDOS[0]); ok(/Fotografias contratadas: 100/.test(d.querySelector('.dc-folha').textContent), 'documento: condição das 100 fotografias contratadas'); w.fecharDocumento();
+    // contrato: a equipa põe os preços, envia pelo WhatsApp; o cliente abre o link e responde; a equipa valida
+    ok(!d.querySelector('#pedido .sv-ok button[onclick*="abrirDocumento"]') && /fica no contrato/.test(t.PEDIDOS.length && (t.abrirPedido('servico'), d.getElementById('svNomeNota').textContent)), 'pedido: o cliente não recebe o documento e é avisado de que o nome fica no contrato');
+    w.fecharPedido();
+    { const pc = t.PEDIDOS[0], abertas = []; w.open = (u) => { const j = { location: {}, close() {} }; abertas.push(j); return j; };
+      w.abrirCotacao(pc.id); ok(d.querySelector('#cotacao.on .ct-linha') && pc.contacto === '840000003', 'cotação: editor abre com as linhas dos serviços pedidos');
+      await w.enviarContrato(); ok(!pc.contrato_token, 'cotação: sem preços não envia');
+      d.querySelectorAll('#cotacao input[data-c="preco"]').forEach(i => { i.value = '15000'; }); d.querySelector('#cotacao input[data-c="responsavel"]').value = 'Equipa Memories'; w.ctLer();
+      await w.enviarContrato();
+      ok(pc.contrato_estado === 'enviado' && pc.contrato_token && pc.cotacao.total === 15000 && /^https:\/\/wa\.me\/258840000003\?text=/.test(abertas.at(-1).location.href) && decodeURIComponent(abertas.at(-1).location.href).includes('#contrato/' + pc.contrato_token),
+         'contrato: enviado pelo WhatsApp do cliente com o link e o total');
+      w.fecharCotacao();
+      await w.abrirContrato(pc.contrato_token);
+      ok(d.querySelector('#contrato.on .ct-assinar') && /15\s?000,00\sMT/.test(d.querySelector('#contrato .dc-folha').textContent), 'contrato: o cliente vê o contrato com os valores e a área para assinar');
+      d.getElementById('ctNome').value = 'Outro Nome'; d.getElementById('ctAceito').checked = true; await w.assinarContrato('papel');
+      ok(pc.contrato_estado === 'enviado', 'contrato: nome diferente do contrato não é aceite');
+      d.getElementById('ctNome').value = 'tomas'; await w.assinarContrato('papel');
+      ok(pc.contrato_estado === 'papel' && d.querySelector('#contrato .ct-estado') && !d.querySelector('#contrato .ct-assinar'), 'contrato: o cliente escolhe assinar em papel');
+      w.fecharContrato(true);
+      await w.validarContrato(pc.id); w.abrirDocumento(pc);
+      ok(pc.contrato_estado === 'validado' && /Validado em/.test(d.querySelector('#docPedido .dc-folha').textContent), 'contrato: a equipa valida e o documento mostra a validação');
+      w.fecharDocumento(); }
+    // estúdio do evento: convite editável, convidados, entrada com QR
+    { const pn = t.PEDIDOS.find(p => p.detalhes && p.detalhes.servicos && p.detalhes.servicos.convite);
+      pn.contrato_estado = 'enviado'; t.ir('admin'); w.setAdmAba('pedidos');
+      ok(d.querySelector(`.pedido button[onclick="abrirEventoPedido('${pn.id}')"]`), 'pedidos: botão "Abrir evento" depois de enviado o contrato');
+      await w.abrirEventoPedido(pn.id);
+      const cvs = JSON.parse(w.localStorage.getItem('memoria.convites') || '[]'), cv = cvs.find(c => c.pedido_id === pn.id);
+      ok(d.querySelector('#estudio.on .est-form') && cv && cv.tema && cv.conteudo.nomes[0] === 'Nélia' && d.getElementById('estIframe'), 'estúdio: abre o convite do pedido, com os dados do cliente e a pré-visualização');
+      const n0 = d.querySelector('#estudio [data-k="nomes.0"]'); n0.value = 'Nélia Maria'; w.estMudou();
+      await w.estAutoGuardar();
+      ok(JSON.parse(w.localStorage.getItem('memoria.convites')).find(c => c.id === cv.id).conteudo.nomes[0] === 'Nélia Maria', 'estúdio: edição guardada no convite');
+      await w.estPublicar(); w.estIr('convidados');
+      const f = d.querySelector('#estudio form[onsubmit*="estImportar"]'); f.querySelector('[name=lista]').value = 'Helena Matsinhe; 84 000 0000; 2\nPaulo Cossa; 850000000'; await w.estImportar(f);
+      const gs = JSON.parse(w.localStorage.getItem('memoria.convidados') || '[]').filter(g => g.convite_id === cv.id);
+      const msgW = w.mensagemConvite(gs[0]);
+      ok(gs.length === 2 && gs[0].acompanhantes === 1 && /^[A-Z0-9]{8}$/.test(gs[0].codigo) && d.querySelector(`#estudio button[onclick="estEnviar('${gs[0].id}')"]`)
+         && /Olá, \*Helena\*/.test(msgW) && /Convite para 2 pessoas/.test(msgW) && msgW.includes('c=' + cv.slug + '&g=' + gs[0].codigo), 'convidados: lista com pessoas por convite, código pessoal e mensagem de WhatsApp organizada');
+      const aberturas = []; w.open = u => { aberturas.push(u); return null; }; await w.estEnviar(gs[0].id);
+      ok(aberturas.some(u => /^https:\/\/wa\.me\/258840000000\?text=/.test(u)), 'convidados: "WhatsApp" abre a conversa do convidado com a mensagem');
+      w.estIr('entrada');
+      const r1 = await w.estValidar('http://localhost:8000/?demo#entrada/' + gs[0].codigo), r2 = await w.estValidar(gs[0].codigo.toLowerCase()), r3 = await w.estValidar('XXXXXXXX');
+      ok(r1.ok && !r1.jaEntrou && r2.jaEntrou && !r3.ok, 'entrada: QR válido entra, segunda leitura avisa, código desconhecido recusa');
+      w.fecharEstudio(); }
+    t.PEDIDOS.splice(0, t.PEDIDOS.length - 1); w.fecharPedido();
+    ok(d.querySelector('.lp-serv-convites, .lpd-serv-convites'), 'serviços: cartão "Convites electrónicos"');
+    { const f = d.querySelector('#lp-convites .cvf-fita, #lpd-convites .cvf-fita');
+      ok(f && f.querySelectorAll('.cvf-cartao').length === 40 && f.querySelectorAll('.cvf-cartao[aria-hidden="true"]').length === 20, 'página inicial: faixa com os 20 modelos de convite (repetidos para passar sem parar)'); }
+    w.abrirConvites(); ok(d.querySelector('#montraConvites.on iframe[src="convites/crimson-rose.html"]'), 'convites: montra com o Crimson Rose a funcionar');
+    ok(d.querySelectorAll('.cv-cartao').length === 20 && d.querySelectorAll('.cv-filtros button').length >= 6, 'convites: catálogo com 20 modelos e filtros por tipo de evento');
+    w.cvFiltrar('lobolo'); ok(d.querySelectorAll('.cv-cartao').length === 2 && d.getElementById('cvIframe').getAttribute('src') === 'convites/convite.html#capulana', 'convites: filtro Lobolo (2 modelos) mostra o Capulana no telemóvel');
+    w.cvFiltrar('todos'); w.cvEscolher('crimson-rose');
+    w.pedirConvite('crimson-rose');
+    ok(!d.querySelector('#montraConvites.on') && d.querySelector('input[name="sv"][value="convite"]').checked && d.getElementById('svConvIdent').value === 'crimson-rose', 'convites: "Pedir este convite" abre o pedido com o convite escolhido');
+    w.fecharPedido(); }
 t.abrirPedido('galeria'); w.document.getElementById('pdNome').value='Robô'; w.document.getElementById('pdContacto').value='840000001'; w.document.getElementById('pdSiteWeb').value='http://spam'; await t.enviarPedido('galeria');  ok(t.PEDIDOS.length === 1, 'anti-robô: campo-armadilha preenchido não grava o pedido');
   t.ir('admin'); w.setAdmAba('pedidos'); ok(w.document.querySelectorAll('.pedido').length === 1, 'demo: pedido aparece no painel');
   // ---- painel (fluxo do administrador) ----
@@ -56,8 +127,18 @@ t.abrirPedido('galeria'); w.document.getElementById('pdNome').value='Robô'; w.d
   w.eval('pnVideoTipo="link"'); w.renderAdmin(); w.document.getElementById('vdTitulo').value='Cerimónia em directo'; w.document.getElementById('vdUrl').value='https://www.youtube.com/live/abc12345'; await w.pnAddVideo();
   ok(t.ev().videos.length===1 && t.ev().videos[0].embed==='https://www.youtube.com/embed/abc12345' && w.document.querySelector('.pn-video iframe'), 'admin 5: vídeo (link YouTube → embed)');
   t.setEvAba('actividade'); ok(w.document.querySelector('.pn-grafico'), 'admin 6: actividade com gráfico');
-  t.setEvAba('permissoes'); ok(w.document.querySelectorAll('.pn-perm').length===3, 'admin 7: três permissões');
+  t.setEvAba('permissoes'); ok(w.document.querySelectorAll('.pn-perm').length===4, 'admin 7: quatro permissões (com aprovar mensagens do mural)');
   t.setEvAba('publicar'); w.pnPublica(true); ok(t.ev().publico===true && w.document.querySelector('.pn-check') && w.document.querySelector('#qr-pagina'), 'admin 8: publicar → sucesso, link e QR');
+  // ---- mural: a mensagem aparece logo; a organização pode retirá-la ----
+  t.ir('evento/nelia-tomas/' + t.ev().subs[0].id + '/mural'); await espera(20);
+  { const antes = w.document.querySelectorAll('#vows .vow').length;
+    w.document.getElementById('vowTxt').value = 'Muitas felicidades!'; w.document.getElementById('vowName').value = 'Tia Rosa'; w.addVow();
+    ok(w.document.querySelectorAll('#vows .vow').length === antes + 1 && w.document.getElementById('vows').textContent.includes('Muitas felicidades!'), 'mural: a mensagem aparece logo depois de publicar');
+    t.ir('admin/nelia-tomas'); t.setEvAba('mural');
+    const b = [...w.document.querySelectorAll('.pn-pane .vow')].find(x => x.textContent.includes('Muitas felicidades!'));
+    ok(b && b.textContent.includes('Retirar do mural'), 'mural: a mensagem está no separador Mural do painel');
+    const id = t.ev().subs[0].votos.find(v => v.q === 'Muitas felicidades!').id; w.moderarVoto(id, 'rejeitado');
+    ok(!t.ev().subs[0].votos.some(v => v.q === 'Muitas felicidades!'), 'mural: a organização retira a mensagem'); }
   // ---- slideshow (fotos de todo o evento, transição, música do YouTube) ----
   w.Image = class { set src(v) { this._s = v; setTimeout(() => this.onload && this.onload(), 1); } get src() { return this._s; } };
   t.ir('admin/nelia-tomas'); t.setEvAba('slide');
@@ -215,7 +296,10 @@ t.abrirPedido('galeria'); w.document.getElementById('pdNome').value='Robô'; w.d
   ok(w.document.querySelectorAll('.qr-card').length >= 2, 'simulado: acessos visíveis para admin');
   s.setEvAba('contrib');
   ok(w.document.querySelectorAll('.pn-contrib video').length === 1, 'simulado: vídeo pendente na moderação');
-  ok(w.document.body.innerHTML.includes('Mensagens do mural por aprovar'), 'simulado: mural pendente na moderação');
+  ok(w.document.body.innerHTML.includes('separador <b>Mural</b>'), 'simulado: contribuições avisam das mensagens por aprovar');
+  s.setEvAba('mural');
+  ok(w.document.querySelectorAll('.pn-pane .vow').length >= 1 && w.document.body.innerHTML.includes('Por aprovar') && w.document.querySelector('.pn-abas').textContent.includes('Mural ('), 'simulado: separador Mural com as mensagens por aprovar');
+  s.setEvAba('contrib');
   escritas.length = 0;
   await s.emNuvem.aprovar('F2'); ok(escritas.some(e => e.tab === 'ficheiros' && e.campos && e.campos.estado === 'publicada'), 'simulado: aprovar grava estado');
   w.rascunho = null;
@@ -243,5 +327,5 @@ t.abrirPedido('galeria'); w.document.getElementById('pdNome').value='Robô'; w.d
   w = abrir('http://localhost:8000/#f/nao-existe', mock); await espera(150);
   ok(w.__t.vistaActual === 'aviso', 'simulado: token inexistente → aviso');
   ok(w.erros.length === 0, 'simulado: sem erros JS ' + w.erros.join(' | '));
-  process.exit(0);
+  process.exit(process.exitCode || 0);   // falhas acima (ok(false)) põem exitCode = 1
 })().catch(e => { console.error('ERRO', e); process.exit(1); });

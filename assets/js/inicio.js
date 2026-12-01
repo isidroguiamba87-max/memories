@@ -133,9 +133,11 @@ function renderInicio(){
     <div class="lp-grid4">
       ${SERVICOS.map(([i,n,f,img])=>`<button class="lp-serv com-foto" onclick="lpCategoria('${f}')">${imgTag(img,'')}
         <span class="lp-serv-txt">${ico(i)}<span>${n}</span></span></button>`).join('')}
+      ${typeof htmlCartaoConvites==='function'?htmlCartaoConvites('lp-serv com-foto lp-serv-convites'):''}
     </div>
     <button class="lp-barra" onclick="lpIr('lp-como')">${ico('imagem')}<span>Galerias organizadas com cuidado.</span><b>${ico('seta')}</b></button>
   </section>
+  ${typeof htmlFaixaConvites==='function'?htmlFaixaConvites('lp-convites'):''}
 
   <section class="lp-sec" id="lp-como">
     <div class="lp-eyebrow">Como funciona</div>
@@ -319,8 +321,10 @@ function htmlDesktop(vit,wa,c,sociais){
       <i class="lpd-risco"></i>
     </div>
     <div class="lpd-servicos-grelha">${servicos.map(([i,n,f,img])=>`<button class="lpd-serv" onclick="lpCategoria('${f}')">${imgTag(img,'')}
-      <span>${ico(i)}<b>${n}</b></span></button>`).join('')}</div>
+      <span>${ico(i)}<b>${n}</b></span></button>`).join('')}
+      ${typeof htmlCartaoConvites==='function'?htmlCartaoConvites('lpd-serv lpd-serv-convites'):''}</div>
   </section>
+  ${typeof htmlFaixaConvites==='function'?htmlFaixaConvites('lpd-convites'):''}
 
   <section class="lpd-in lpd-sec lpd-como" id="lpd-como">
     <div><div class="lpd-eb">Como funciona</div><h2>Em 4 passos simples.</h2></div>
@@ -418,6 +422,8 @@ const PEDIDO_TXT={
   informacao:['Fale connosco','Deixe a sua pergunta e o contacto. Respondemos em breve.']
 };
 function abrirPedido(tipo){
+  /* "Solicitar uma galeria" passou a ser o pedido de serviço completo (servico.js) */
+  if((tipo==='galeria'||tipo==='servico')&&typeof abrirServico==='function') return abrirServico();
   lpMenu(false);
   const [t,d]=PEDIDO_TXT[tipo]||PEDIDO_TXT.informacao, foto=tipo==='fotografo';
   let m=document.getElementById('pedido'); if(!m){ m=document.createElement('div'); m.id='pedido'; document.body.appendChild(m); }
@@ -442,6 +448,7 @@ function abrirPedido(tipo){
 }
 function fecharPedido(){const m=document.getElementById('pedido'); if(m) m.className='lp-folha'; document.body.classList.remove('sem-scroll')}
 async function enviarPedido(tipo){
+  if((tipo==='galeria'||tipo==='servico')&&typeof enviarServico==='function'&&document.querySelector('.sv-form')) return enviarServico();
   const p={tipo, nome:val('pdNome'), contacto:val('pdContacto'), tipo_evento:val('pdTipo')||null,
            data_evento:val('pdData')||null, mensagem:val('pdMsg')||null};
   if(!p.nome||p.contacto.length<3){toast('Preenche o nome e um contacto.');return}
@@ -466,17 +473,28 @@ function carregarPedidosLocais(){ try{ PEDIDOS=JSON.parse(localStorage.getItem(C
 
 /* ---------- pedidos no painel ---------- */
 function htmlPedidos(){
-  const tipoTxt={galeria:'Galeria', fotografo:'Fotógrafo', informacao:'Informação'};
-  return PEDIDOS.length ? PEDIDOS.map(p=>`<div class="card pedido ${p.estado}">
-    <div class="adm-ev-tit"><b>${esc(p.nome)}</b><span class="estado">${tipoTxt[p.tipo]||p.tipo}</span>
-      <span class="estado ${p.estado==='novo'?'decorrer':''}">${p.estado}</span>
+  const tipoTxt={galeria:'Galeria', fotografo:'Fotógrafo', informacao:'Informação', servico:'Serviços'};
+  return PEDIDOS.length ? PEDIDOS.map(p=>{
+    const d=p.detalhes||null, serv=d&&typeof linhasServicos==='function'?linhasServicos(d):[];
+    return `<div class="card pedido ${p.estado}">
+    <div class="adm-ev-tit"><b>${esc(p.nome)}</b><span class="estado">${tipoTxt[p.tipo]||esc(p.tipo)}</span>
+      <span class="estado ${p.estado==='novo'?'decorrer':''}">${esc(p.estado)}</span>
       <span class="tiny muted" style="margin-left:auto">${new Date(p.criado_em).toLocaleString('pt-PT',{dateStyle:'short',timeStyle:'short'})}</span></div>
-    <div class="small">${esc(p.contacto)}${p.tipo_evento?' · '+esc(p.tipo_evento):''}${p.data_evento?' · '+dataCurta(p.data_evento):''}</div>
+    <div class="small">${esc(p.contacto)}${d&&d.email?' · '+esc(d.email):''}${p.tipo_evento?' · '+esc(p.tipo_evento):''}${p.data_evento?' · '+dataCurta(p.data_evento):''}${d&&d.local?' · '+esc(d.local):''}${d&&d.convidados?' · '+d.convidados+' convidados':''}</div>
+    ${d&&d.tudo?'<p class="small" style="margin:6px 0 0"><b>Quer todos os serviços Memories</b></p>':''}
+    ${serv.length?`<ul class="small" style="margin:6px 0 0;padding-left:18px">${serv.map(([n,,o])=>`<li>${esc(n)}${o?' — '+esc(o):''}</li>`).join('')}</ul>`:''}
+    ${d&&typeof volumeAberto==='function'&&volumeAberto(d)?`<p class="tiny" style="margin:6px 0 0;color:#B04A20">Volume aberto — ${d.aceita_tabela?'aceitou':'não aceitou'} a tabela de preços para o volume final.</p>`:''}
     ${p.mensagem?`<p class="small muted" style="margin:6px 0 0;white-space:pre-wrap">${esc(p.mensagem)}</p>`:''}
     <div style="display:flex;gap:7px;margin-top:10px;flex-wrap:wrap">
-      ${p.estado!=='respondido'?`<button class="btn sm" onclick="marcarPedido('${p.id}','respondido')">Marcar como respondido</button>`:''}
+      ${p.tipo==='servico'&&typeof abrirCotacao==='function'?(()=>{const est=estadoContrato(p);
+        return `<span class="estado ct-est-${est}">${esc(ESTADO_CONTRATO[est])}</span>
+        <button class="btn sm" onclick="abrirCotacao('${esc(String(p.id))}')">${est==='rascunho'?'Pôr preços e enviar contrato':'Cotação e contrato'}</button>
+        ${['assinado','papel'].includes(est)?`<button class="btn sm" onclick="validarContrato('${esc(String(p.id))}')">Validar contrato</button>`:''}
+        ${est!=='rascunho'&&typeof abrirEventoPedido==='function'?`<button class="btn sm" onclick="abrirEventoPedido('${esc(String(p.id))}')">Abrir evento</button>`:''}
+        <button class="btn ghost sm" onclick="abrirDocumentoId('${esc(String(p.id))}')">Ver contrato</button>`;})():''}
+      ${p.tipo!=='servico'&&p.estado!=='respondido'?`<button class="btn sm" onclick="marcarPedido('${p.id}','respondido')">Marcar como respondido</button>`:''}
       ${p.estado!=='arquivado'?`<button class="btn ghost sm" onclick="marcarPedido('${p.id}','arquivado')">Arquivar</button>`:''}
-    </div></div>`).join('')
+    </div></div>`;}).join('')
     : '<div class="empty">Ainda não chegaram pedidos pela página inicial.</div>';
 }
 function marcarPedido(id,estado){
@@ -527,7 +545,7 @@ function abrirPrivacidade(){
     <h2>Privacidade e termos</h2>
     <h3>O que recolhemos</h3>
     <p>As fotografias e vídeos que envia, o nome com que quer aparecer, o momento do programa e quem está a enviar (convidado, MC ou fotógrafo).
-       Nos pedidos da página inicial: nome, contacto e mensagem. Contamos as visitas a cada evento sem guardar dados pessoais.</p>
+       Nos pedidos da página inicial: nome, contacto, email (se o indicar), os dados do evento, os serviços escolhidos e a mensagem. Se assinar o contrato digitalmente: o nome, a assinatura, a data e hora e um código de verificação do contrato. Contamos as visitas a cada evento sem guardar dados pessoais.</p>
     <h3>Para quê</h3>
     <p>Para mostrar a galeria do evento organizada por momentos, permitir o download do álbum e responder aos pedidos. Não vendemos nem cedemos estes dados.</p>
     <h3>Quem vê</h3>

@@ -200,4 +200,73 @@ const depoisV = (await q(`select coalesce(sum(n),0)::int n from visitas where ev
 if (depoisV - antesV === 60) ok('visitas: só 60 contam em 10 minutos, sem erro'); else { console.log('✗ visitas contadas:', depoisV - antesV); process.exitCode = 1; }
 const partePub = (await q(`select p.id from partes p join eventos e on e.id=p.evento_id where e.publico limit 1`))[0].id;for (let i = 0; i < 10; i++) await comoAnon(() => q(`insert into votos (parte_id, mensagem) values ($1, 'Parabéns!')`, [partePub]));await falha('11.ª mensagem no mural em 10 minutos', () => comoAnon(() => q(`insert into votos (parte_id, mensagem) values ($1, 'spam')`, [partePub])));
 await db.exec(`reset request.headers`);
+// Mural: mensagens aparecem logo (ou ficam pendentes se o evento pedir aprovação)
+const muralSql = fs.readFileSync(dir + '/20261121130000_mural_directo.sql', 'utf8');
+await db.exec(muralSql); await db.exec(muralSql); ok('mural directo aplicado (2x)');
+await db.exec(`set request.headers = '{"x-forwarded-for":"41.220.9.9"}'`);
+const visiveis = async () => (await comoAnon(() => q(`select count(*)::int n from votos where parte_id=$1`, [partePub])))[0].n;
+const v0 = await visiveis();
+await comoAnon(() => q(`insert into votos (parte_id, autor_nome, mensagem) values ($1,'Tia','Felicidades!')`, [partePub]));
+if (await visiveis() === v0 + 1) ok('mural: a mensagem aparece logo ao público'); else { console.log('✗ mensagem não apareceu'); process.exitCode = 1; }
+await comoAdmin(() => q(`update eventos set moderar_mural=true where id=(select evento_id from partes where id=$1)`, [partePub]));
+await comoAnon(() => q(`insert into votos (parte_id, mensagem, estado) values ($1,'Quero saltar a fila','publicado')`, [partePub]));
+const pend = (await q(`select estado from votos where mensagem='Quero saltar a fila'`))[0].estado;
+if (await visiveis() === v0 + 1 && pend === 'pendente') ok('mural com aprovação: fica pendente (mesmo pedindo "publicado")'); else { console.log('✗ moderação do mural:', pend); process.exitCode = 1; }
+await db.exec(`reset request.headers`);
+// Pedido de serviço: tipo 'servico' e detalhes em JSON (sem leitura pública)
+const servSql = fs.readFileSync(dir + '/20261201120000_pedidos_servico.sql', 'utf8');
+await db.exec(servSql); await db.exec(servSql); ok('pedido de serviço aplicado (2x)');
+await db.exec(`set request.headers = '{"x-forwarded-for":"41.220.7.7"}'`);
+await comoAnon(() => q(`insert into pedidos (tipo, nome, contacto, detalhes) values ('servico','Nélia','840000000','{"servicos":{"galeria":{"fotos":100}},"tudo":false}')`));
+ok('anónimo envia pedido de serviço com detalhes');
+await falha('pedido com tipo desconhecido', () => comoAnon(() => q(`insert into pedidos (tipo, nome, contacto) values ('outro','X','840000000')`)));
+await falha('detalhes que não são um objecto', () => comoAnon(() => q(`insert into pedidos (tipo, nome, contacto, detalhes) values ('servico','X','840000000','[1,2]')`)));
+await falha('anónimo a ler pedidos de serviço', async () => { const r = await comoAnon(() => q(`select * from pedidos where tipo='servico'`)); if (r.length === 0) throw new Error('0 linhas'); });
+// Contrato: o cliente lê e assina só com o token; não consegue assinar duas vezes
+const contratoSql = fs.readFileSync(dir + '/20261201130000_contrato.sql', 'utf8');
+await db.exec(contratoSql); await db.exec(contratoSql); ok('contrato aplicado (2x)');
+const tok = 'tokendeteste1234567890abcdef';
+const pid = (await q(`select id from pedidos where tipo='servico' limit 1`))[0].id;
+if ((await comoAnon(() => q(`select public.contrato_ver($1) r`, [tok])))[0].r === null) ok('contrato: token desconhecido não mostra nada'); else { console.log('✗ token desconhecido'); process.exitCode = 1; }
+await comoAdmin(() => q(`update pedidos set cotacao='{"linhas":[{"desc":"Galeria","qtd":"100 fotos","preco":5000}],"total":5000}', contrato_token=$1, contrato_estado='enviado', enviado_em=now() where id=$2`, [tok, pid]));
+const visto = (await comoAnon(() => q(`select public.contrato_ver($1) r`, [tok])))[0].r;
+if (visto && visto.cotacao.total === 5000 && visto.codigo.length === 12) ok('contrato: anónimo lê o contrato com o token (valores e código)'); else { console.log('✗ contrato_ver', visto); process.exitCode = 1; }
+await falha('assinatura digital sem imagem válida', () => comoAnon(() => q(`select public.contrato_assinar($1,'Nélia','digital','não é uma imagem')`, [tok])));
+const ass = (await comoAnon(() => q(`select public.contrato_assinar($1,'Nélia','digital','data:image/png;base64,iVBORw0KGgo=') r`, [tok])))[0].r;
+if (ass.contrato_estado === 'assinado' && ass.assinatura.modo === 'digital' && ass.assinatura.codigo === visto.codigo) ok('contrato: assinatura digital gravada com o código de verificação'); else { console.log('✗ assinar', ass); process.exitCode = 1; }
+await falha('assinar duas vezes', () => comoAnon(() => q(`select public.contrato_assinar($1,'Nélia','papel')`, [tok])));
+await falha('anónimo a mudar o estado do contrato', async () => { await comoAnon(() => q(`update pedidos set contrato_estado='validado' where contrato_token=$1`, [tok])); const e = (await q(`select contrato_estado from pedidos where contrato_token=$1`, [tok]))[0].contrato_estado; if (e !== 'validado') throw new Error('sem efeito'); });
+// Convites, convidados e entrada com QR
+const convSql = fs.readFileSync(dir + '/20261201140000_convites.sql', 'utf8');
+await db.exec(convSql); await db.exec(convSql); ok('convites aplicado (2x)');
+await db.exec(`set request.headers = '{"x-forwarded-for":"41.220.8.8"}'`);
+const cvId = (await comoAdmin(() => q(`insert into convites (slug, tema, conteudo, opcoes) values ('ana-rui-ab12','burgundy-editorial','{"nomes":["Ana","Rui"]}','{"qr":true}') returning id`)))[0].id;
+await comoAdmin(() => q(`insert into convidados (convite_id, nome, codigo, acompanhantes) values ($1,'Helena','HELENA01',1)`, [cvId]));
+if ((await comoAnon(() => q(`select public.convite_publico('ana-rui-ab12') r`)))[0].r === null) ok('convite em rascunho não abre ao público'); else { console.log('✗ rascunho aberto'); process.exitCode = 1; }
+await comoAdmin(() => q(`update convites set estado='publicado' where id=$1`, [cvId]));
+const vis = (await comoAnon(() => q(`select public.convite_publico('ana-rui-ab12','helena01') r`)))[0].r;
+const aberto = (await q(`select aberto_em from convidados where codigo='HELENA01'`))[0].aberto_em;
+if (vis && vis.convidado && vis.convidado.nome === 'Helena' && aberto) ok('convidado abre o convite com o código (nome e "abriu" registados)'); else { console.log('✗ convite_publico', vis); process.exitCode = 1; }
+await falha('registo pelo convidado com o convite fechado a registos', () => comoAnon(() => q(`select public.convite_registar('ana-rui-ab12','Intruso')`)));
+await comoAdmin(() => q(`update convites set opcoes='{"qr":true,"autoRegisto":true}' where id=$1`, [cvId]));
+const reg = (await comoAnon(() => q(`select public.convite_registar('ana-rui-ab12','Paulo Cossa') r`)))[0].r;
+if (reg && /^[A-F0-9]{8}$/.test(reg.codigo)) ok('convidado escreve o nome e recebe o seu código'); else { console.log('✗ registar', reg); process.exitCode = 1; }
+await falha('anónimo a validar entradas', () => comoAnon(() => q(`select public.convite_entrada('HELENA01')`)));
+await falha('anónimo a ler a lista de convidados', async () => { const r = await comoAnon(() => q(`select * from convidados`)); if (r.length === 0) throw new Error('0 linhas'); });
+const e1 = (await comoAdmin(() => q(`select public.convite_entrada('helena01') r`)))[0].r, e2 = (await comoAdmin(() => q(`select public.convite_entrada('HELENA01') r`)))[0].r;
+const e3 = (await comoAdmin(() => q(`select public.convite_entrada('NAOEXISTE') r`)))[0].r;
+if (e1.ok && !e1.jaEntrou && e2.jaEntrou && !e3.ok) ok('entrada: primeira leitura entra, a segunda avisa, código falso recusa'); else { console.log('✗ entrada', e1, e2, e3); process.exitCode = 1; }
+// Respostas: o convidado escreve os nomes (no máximo as pessoas que a equipa definiu)
+const respSql = fs.readFileSync(dir + '/20261201150000_respostas_convite.sql', 'utf8');
+await db.exec(respSql); await db.exec(respSql); ok('respostas do convite aplicado (2x)');
+await falha('mais nomes do que as pessoas do convite', () => comoAnon(() => q(`select public.convite_responder('ana-rui-ab12','HELENA01',true,'["Helena","Paulo","Intruso"]'::jsonb)`)));
+const resp = (await comoAnon(() => q(`select public.convite_responder('ana-rui-ab12','helena01',true,'["Helena","Paulo"]'::jsonb,'Sem glúten','Parabéns!') r`)))[0].r;
+const pub2 = (await comoAnon(() => q(`select public.convite_publico('ana-rui-ab12','HELENA01') r`)))[0].r;
+if (resp.resposta === 'sim' && resp.nomes.length === 2 && pub2.convidado.nomes[1] === 'Paulo') ok('convidado confirma com os nomes; o convite volta a mostrá-los'); else { console.log('✗ responder', resp, pub2); process.exitCode = 1; }
+await comoAdmin(() => q(`update convites set opcoes='{"qr":true,"autoRegisto":true,"pessoas":3}' where id=$1`, [cvId]));
+const reg3 = (await comoAnon(() => q(`select public.convite_registar('ana-rui-ab12','Rosa Tembe') r`)))[0].r;
+if (reg3.acompanhantes === 2) ok('link geral: o registo recebe as pessoas definidas pela equipa'); else { console.log('✗ pessoas no registo', reg3); process.exitCode = 1; }
+const e4 = (await comoAdmin(() => q(`select public.convite_entrada('HELENA01') r`)))[0].r;
+if (e4.nomes && e4.nomes.length === 2) ok('entrada mostra os nomes confirmados'); else { console.log('✗ entrada nomes', e4); process.exitCode = 1; }
+await db.exec(`reset request.headers`);
 console.log(process.exitCode ? '\nHÁ FALHAS' : '\nTUDO OK');

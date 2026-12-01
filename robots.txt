@@ -3,5 +3,7 @@
 # que não são indexados, e marcam-se como "noindex" quando abertos.
 User-agent: *
 Allow: /
+# Convites de exemplo (dados de clientes reais): não indexar.
+Disallow: /convites/
 
 Sitemap: https://memories-sigma-flax.vercel.app/sitemap.xml

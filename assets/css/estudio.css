@@ -1,0 +1,75 @@
+/* Estúdio do evento (painel): convite, convidados, entrada, galeria */
+.est{display:none}
+.est.on{display:flex; flex-direction:column; position:fixed; inset:0; z-index:93; background:#F4EFE8; color:#2A211C}
+.est-barra{display:flex; align-items:center; gap:14px; flex-wrap:wrap; padding:10px 16px; background:#2A211C; color:#fff}
+.est-tit{display:flex; align-items:center; gap:10px; min-width:0}
+.est-tit b{font-family:'Cormorant Garamond',Georgia,serif; font-size:21px; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+.est-abas{display:flex; gap:4px; margin-left:auto; overflow-x:auto}
+.est-abas button{padding:8px 14px; border-radius:999px; border:1px solid rgba(255,255,255,.25); background:transparent; color:#fff; font-size:13.5px; cursor:pointer; white-space:nowrap}
+.est-abas button.on{background:#fff; color:#2A211C}
+.est-abas small{opacity:.65}
+.est-corpo{flex:1; min-height:0; overflow:auto}
+.est-vazio{max-width:480px; margin:60px auto; text-align:center; padding:0 20px}
+.est-vazio p{margin-bottom:16px}
+
+/* convite: formulário + pré-visualização */
+.est-conv{display:grid; grid-template-columns:minmax(330px,480px) 1fr; min-height:100%}
+.est-form{padding:18px 20px 40px; background:#fff; border-right:1px solid #E6D5C3; overflow:auto}
+.est-acoes{position:sticky; top:-18px; z-index:2; display:flex; flex-wrap:wrap; align-items:center; gap:8px; background:#fff; padding:12px 0; margin:-12px 0 6px; border-bottom:1px solid #F0E6DA}
+.est-guardado{margin-left:auto; font-size:12px; color:#2E7D4F}
+.est-guardado.pend{color:#8A6A2F}
+.est-grupo{border:0; border-top:1px solid #EFE4D8; padding:14px 0 4px; margin:0}
+.est-grupo legend{font-family:'Cormorant Garamond',Georgia,serif; font-size:19px; font-weight:600; padding:0 0 8px}
+.est-grupo .field{margin-bottom:10px}
+.est-grupo .field small{font-weight:400; color:#8A7A6E}
+.est-cores{display:flex; flex-wrap:wrap; align-items:flex-end; gap:12px; margin-bottom:10px}
+.est-cores label{display:flex; flex-direction:column; gap:4px; font-size:12px; font-weight:500}
+.est-cores input[type=color]{width:56px; height:36px; padding:2px; border:1px solid #E6D5C3; border-radius:8px; background:#fff; cursor:pointer}
+.est-chk{display:flex; gap:10px; align-items:flex-start; margin-bottom:12px; cursor:pointer}
+.est-chk input{width:20px; height:20px; margin-top:2px; accent-color:#B04A20; flex:0 0 auto}
+.est-chk b{display:block; font-size:14px}
+.est-chk small{display:block; font-size:12.5px; color:#6F6259}
+.est-previa{position:sticky; top:0; align-self:start; display:flex; flex-direction:column; align-items:center; gap:8px; padding:24px 16px}
+
+/* convidados e entrada */
+.est-pag{max-width:1100px; margin:0 auto; padding:20px 18px 50px}
+.est-stats{display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:10px; margin:0 0 16px}
+.est-stats div{background:#fff; border:1px solid #EADCCD; border-radius:12px; padding:12px 14px}
+.est-stats b{display:block; font-size:26px; font-family:'Cormorant Garamond',Georgia,serif}
+.est-stats span{font-size:12.5px; color:#6F6259}
+.est-dois{display:grid; grid-template-columns:1fr 1fr; gap:14px; margin-bottom:16px}
+.est-caixa{background:#fff; border:1px solid #EADCCD; border-radius:14px; padding:16px 18px}
+.est-caixa h3,.est-h3{font-family:'Cormorant Garamond',Georgia,serif; font-size:21px; font-weight:600; margin:0 0 10px}
+.est-geral{margin-bottom:16px}
+.est-link{display:flex; flex-wrap:wrap; gap:8px; align-items:center}
+.est-link code{flex:1 1 260px; font-size:12px; background:#F7F2EC; padding:8px 10px; border-radius:8px; word-break:break-all}
+.est-tabela-w{overflow-x:auto; background:#fff; border:1px solid #EADCCD; border-radius:14px}
+.est-tabela{width:100%; border-collapse:collapse; font-size:13.5px}
+.est-tabela th{text-align:left; font-size:11px; letter-spacing:.08em; text-transform:uppercase; color:#8A7362; font-weight:500; padding:10px 12px; border-bottom:1px solid #EADCCD}
+.est-tabela td{padding:10px 12px; border-bottom:1px solid #F3EAE0; vertical-align:middle}
+.est-tabela code{font-size:12.5px; letter-spacing:.12em}
+.est-sub{display:block; font-size:11.5px; color:#8A7A6E}
+.est-accoes{display:flex; gap:6px; flex-wrap:wrap; justify-content:flex-end}
+.est-video{position:relative; width:100%; max-width:360px; aspect-ratio:1; background:#111; border-radius:12px; overflow:hidden; margin-bottom:10px}
+.est-video video{width:100%; height:100%; object-fit:cover}
+.est-mira{position:absolute; inset:18%; border:3px solid rgba(255,255,255,.8); border-radius:16px; box-shadow:0 0 0 999px rgba(0,0,0,.25)}
+.est-resultado{border-radius:14px; padding:0; margin:0 0 16px; transition:all .25s}
+.est-resultado:empty{display:none}
+.est-resultado b{display:block; font-size:22px; font-family:'Cormorant Garamond',Georgia,serif}
+.est-resultado span{font-size:14px}
+.est-resultado.ok{background:#E5F2EA; color:#1F5C38; padding:16px 18px; border:2px solid #2E7D4F}
+.est-resultado.aviso{background:#FFF1D6; color:#7A4E00; padding:16px 18px; border:2px solid #C9952B}
+.est-resultado.erro{background:#FBE4E2; color:#8C1D18; padding:16px 18px; border:2px solid #B3261E}
+.est-ultimas{list-style:none; margin:0; padding:0; background:#fff; border:1px solid #EADCCD; border-radius:14px}
+.est-ultimas li{display:flex; justify-content:space-between; gap:10px; padding:10px 14px; border-bottom:1px solid #F3EAE0; font-size:14px}
+.est-ultimas li:last-child{border-bottom:0}
+.est-ultimas li span{color:#6F6259}
+
+@media(max-width:900px){
+  .est-conv{grid-template-columns:1fr}
+  .est-previa{position:static; order:-1; padding:16px 0 4px}
+  .est-dois{grid-template-columns:1fr}
+  .est-abas{margin-left:0; width:100%}
+}
+
+.est-nomes{display:block; font-size:13.5px; margin-top:4px}

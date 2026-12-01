@@ -179,6 +179,11 @@ function caminho(v){
 }
 function ir(h){
   let [v,a,b,c]=String(h||'').replace(/^#/,'').split('/');
+  /* #contrato/<token>: o cliente lê e assina o contrato (contrato.js), por cima da página */
+  if(v==='contrato'&&typeof abrirContrato==='function'){ abrirContrato(a); return; }
+  /* #entrada/<código>: QR do bilhete lido por um telemóvel — a equipa valida a entrada (estudio.js) */
+  if(v==='entrada'&&a&&typeof abrirEntradaCodigo==='function'){ abrirEntradaCodigo(a); return; }
+  if(typeof fecharContrato==='function') fecharContrato(true);
   if(v==='evento') evSeccao=SECCOES_EV.includes(c)?c:'sobre';
   if(v==='casamento'){ v='evento'; a=a||'nelia-tomas'; }
   /* rotas antigas #enviar/<ev> e #fotografo/<ev>: usa o primeiro acesso activo */
@@ -372,7 +377,7 @@ function renderVotos(){
 function addVow(){if(NUVEM) return emNuvem.addVow(...arguments);
   const q=document.getElementById('vowTxt').value.trim(), a=document.getElementById('vowName').value.trim();
   if(!q){toast('Escreve a tua mensagem primeiro.');return}
-  sub().votos.unshift({q, a:a||'Convidado'}); guardar();
+  sub().votos.unshift({id:'vd'+Date.now(), q, a:a||'Convidado'}); guardar();
   document.getElementById('vowTxt').value=''; document.getElementById('vowName').value='';
   renderVotos(); toast('Mensagem publicada no mural.');
 }
@@ -1075,7 +1080,15 @@ function setMomentoActual(id){
   s.momento=id; filtro=id; guardar(); renderTudo(); toast('Momento actual: '+fase(id).n);
 }
 function moderarVoto(id,estado){
-  if(NUVEM) return naNuvem(()=>nv.upd('votos',id,{estado}), estado==='publicado'?'Mensagem publicada no mural.':'Mensagem rejeitada.');
+  const msg=estado==='publicado'?'Mensagem publicada no mural.':'Mensagem retirada do mural.';
+  if(NUVEM) return naNuvem(()=>nv.upd('votos',id,{estado}), msg);
+  /* demonstração: move a mensagem entre as listas da parte */
+  EVENTOS.forEach(e=>e.subs.forEach(s=>{
+    const de=[s.votos,s.votosPend||[]].find(l=>l.some(v=>v.id===id)); if(!de) return;
+    const v=de.splice(de.findIndex(x=>x.id===id),1)[0];
+    if(estado==='publicado') s.votos.unshift(v);
+  }));
+  guardar(); renderTudo(); toast(msg);
 }
 
 /* ===================== LOGIN DA ORGANIZAÇÃO (servidor) ===================== */
@@ -1122,8 +1135,9 @@ const emNuvem={
   addVow(){
     const s=sub(), q=val('vowTxt'), a=val('vowName');
     if(!q){toast('Escreve a tua mensagem primeiro.');return}
+    const moderado=!!(ev().perm&&ev().perm.moderarMural);
     return naNuvem(()=>nv.ins('votos',{parte_id:s.uid, autor_nome:a||null, mensagem:q}),
-      'Mensagem enviada — aparece no mural depois de aprovada.')
+      moderado?'Mensagem enviada — aparece no mural depois de aprovada.':'Mensagem publicada no mural.')
       .then(ok=>{ if(ok){ document.getElementById('vowTxt').value=''; document.getElementById('vowName').value=''; } });
   },
   enviarConvidado(){ return emNuvem.enviar(true); },
